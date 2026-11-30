@@ -1,0 +1,19 @@
+track_id,observations,first_frame,last_frame,observed_span_frames,most_common_class
+1,12,1,12,12,car
+2,3,3,6,4,car
+3,16,4,19,16,car
+6,17,9,26,18,car
+7,2,10,11,2,car
+5,20,12,32,21,car
+10,2,22,23,2,car
+9,18,23,40,18,car
+12,11,26,36,11,car
+11,1,28,28,1,car
+13,19,29,48,20,car
+14,19,33,53,21,car
+17,28,45,73,29,car
+18,19,45,73,29,person
+20,3,88,94,7,person
+21,9,90,106,17,person
+22,4,92,99,8,traffic light
+23,1,106,106,1,car

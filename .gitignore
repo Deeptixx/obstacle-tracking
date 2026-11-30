@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# KITTI dataset — do not upload raw data
+/data/*
+!/data/README.md
+
+__pycache__/
+*.py[cod]
