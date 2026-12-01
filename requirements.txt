@@ -1,0 +1,11 @@
+
+numpy
+scipy
+pandas
+matplotlib
+opencv-python
+open3d
+scikit-learn
+ultralytics
+tqdm
+PyYAML
