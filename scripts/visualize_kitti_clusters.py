@@ -1,3 +1,4 @@
+
 from pathlib import Path
 import sys
 import numpy as np
@@ -22,11 +23,13 @@ from src.lidar.obstacle_estimation import (
 DATE_DIR = ROOT / "data" / "2011_09_26"
 SEQUENCE_DIR = DATE_DIR / "2011_09_26_drive_0001_sync"
 
+# Load frame
 dataset = KITTIRawDataset(SEQUENCE_DIR)
 frame = dataset.load_frame(0)
 
 points = validate_point_cloud(frame["points"])
 
+# Preprocessing
 points = crop_roi(
     points,
     x_range=(0, 40),
@@ -36,70 +39,100 @@ points = crop_roi(
 
 points = voxel_downsample(points, voxel_size=0.15)
 
+# Ground removal
 obstacles, ground, plane = remove_ground(points)
 
+# Clustering
 labels, clusters = cluster_obstacles(obstacles)
 
-# Estimate and filter each cluster while preserving its original index
-detections = []
+# Estimate every cluster
+all_estimates = estimate_all_obstacles(clusters)
 
-for cluster_id, cluster in enumerate(clusters):
-    estimate = estimate_all_obstacles([cluster])[0]
+# Filter all estimates
+accepted = filter_obstacles(all_estimates)
 
-    filtered = filter_obstacles([estimate])
-
-    if filtered:
-        detections.append({
-            "cluster_id": cluster_id,
-            "cluster": cluster,
-            "estimate": filtered[0]
-        })
+accepted_ids = {obj["id"] for obj in accepted}
 
 geometries = []
 
-# Ground points
+# Ground cloud
 ground_cloud = o3d.geometry.PointCloud()
-ground_cloud.points = o3d.utility.Vector3dVector(ground[:, :3])
-ground_cloud.paint_uniform_color([0.5, 0.5, 0.5])
+ground_cloud.points = o3d.utility.Vector3dVector(
+    ground[:, :3]
+)
+ground_cloud.paint_uniform_color([0.45, 0.45, 0.45])
 geometries.append(ground_cloud)
 
-# Only visualize clusters that passed filtering
-for detection in detections:
-    cluster = detection["cluster"]
-    estimate = detection["estimate"]
-    cluster_id = detection["cluster_id"]
+# Display every cluster
+print("\nCLUSTER VISUALIZATION")
+
+for cluster_id, cluster in enumerate(clusters):
+
+    estimate = all_estimates[cluster_id]
+
+    distance = estimate["distance"]
+    is_accepted = cluster_id in accepted_ids
+    is_near = distance < 10
 
     cloud = o3d.geometry.PointCloud()
     cloud.points = o3d.utility.Vector3dVector(cluster[:, :3])
 
-    colour = [
-        (cluster_id * 0.37) % 1.0,
-        (cluster_id * 0.61) % 1.0,
-        (cluster_id * 0.83) % 1.0,
-    ]
+    # Colour selection
+    if is_near:
+        colour = [1.0, 0.45, 0.0]  # Orange: near-field
+        status = "NEAR"
+    elif is_accepted:
+        colour = [0.1, 0.8, 0.2]  # Green: accepted
+        status = "ACCEPTED"
+    else:
+        colour = [0.9, 0.15, 0.15]  # Red: rejected
+        status = "REJECTED"
 
     cloud.paint_uniform_color(colour)
     geometries.append(cloud)
 
+    # Bounding box
     bbox = cloud.get_axis_aligned_bounding_box()
-    bbox.color = (1, 0, 0)
+    bbox.color = colour
     geometries.append(bbox)
 
-print("Raw clusters:", len(clusters))
-print("Filtered detections:", len(detections))
+    # Label at cluster centroid
+    label_position = estimate["centroid"] + np.array([0, 0, 0.3])
 
-for detection in detections:
-    e = detection["estimate"]
+    label = o3d.geometry.TriangleMesh.create_coordinate_frame(
+        size=0.25,
+        origin=estimate["centroid"]
+    )
+    geometries.append(label)
+
     print(
-        f"Cluster {detection['cluster_id']}: "
-        f"distance={e['distance']:.2f}m, "
-        f"dimensions=({e['length']:.2f}, "
-        f"{e['width']:.2f}, {e['height']:.2f})"
+        f"Cluster {cluster_id:02d} | "
+        f"{status:8s} | "
+        f"Distance={distance:.2f}m | "
+        f"Points={len(cluster)} | "
+        f"Dimensions="
+        f"{estimate['length']:.2f} x "
+        f"{estimate['width']:.2f} x "
+        f"{estimate['height']:.2f}m"
     )
 
-print("Opening 3D visualization")
+print("\nRaw clusters:", len(clusters))
+print("Accepted:", len(accepted))
+print("Rejected:", len(clusters) - len(accepted))
+
+print("\nOrange clusters represent candidates within 10 metres.")
+print("Opening 3D visualization...")
+
+# Coordinate axes
+axes = o3d.geometry.TriangleMesh.create_coordinate_frame(
+    size=2.0,
+    origin=[0, 0, 0]
+)
+geometries.append(axes)
 
 o3d.visualization.draw_geometries(
     geometries,
-    window_name="KITTI LiDAR Obstacle Clusters"
+    window_name="KITTI - All Obstacle Clusters",
+    width=1400,
+    height=900
 )

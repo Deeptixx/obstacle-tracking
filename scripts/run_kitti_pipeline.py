@@ -10,25 +10,24 @@ from src.data.kitti_raw import KITTIRawDataset
 from src.lidar.preprocessing import validate_point_cloud, crop_roi, voxel_downsample
 from src.lidar.ground_removal import remove_ground
 from src.lidar.clustering import cluster_obstacles
-from src.lidar.obstacle_estimation import estimate_all_obstacles
-from src.lidar.obstacle_estimation import filter_obstacles
-
+from src.lidar.obstacle_estimation import estimate_all_obstacles, filter_obstacles
 
 DATE_DIR = ROOT / "data" / "2011_09_26"
 SEQUENCE_DIR = DATE_DIR / "2011_09_26_drive_0001_sync"
+
 dataset = KITTIRawDataset(SEQUENCE_DIR)
 frame = dataset.load_frame(0)
-
 points = frame["points"]
 
-print("\n KITTI LIDAR PIPELINE")
+print("\nKITTI LIDAR PIPELINE")
 print("Frame:", frame["frame_id"])
 print("Initial points:", len(points))
+
 # 1. Validate
 points = validate_point_cloud(points)
 print("After validation:", len(points))
 
-# 2. Crop region of interest
+# 2. ROI crop
 points = crop_roi(
     points,
     x_range=(0, 40),
@@ -62,19 +61,60 @@ labels, clusters = cluster_obstacles(
 
 print("Detected clusters:", len(clusters))
 
+# 6. Estimate all clusters BEFORE filtering
 all_estimates = estimate_all_obstacles(clusters)
-estimates = filter_obstacles(all_estimates)
+print("\nNEAR-FIELD CLUSTER ANALYSIS ")
 
-print("Raw clusters:", len(all_estimates))
+near_candidates = [
+    obj for obj in all_estimates
+    if obj["distance"] < 15
+]
+
+for obj in sorted(near_candidates, key=lambda x: x["distance"]):
+    print(
+        f"ID={obj['id']} | "
+        f"Distance={obj['distance']:.2f}m | "
+        f"Points={obj['point_count']} | "
+        f"Dimensions="
+        f"{obj['length']:.2f} x "
+        f"{obj['width']:.2f} x "
+        f"{obj['height']:.2f}m"
+    )
+
+print("\nBEFORE FILTERING ")
+print("Raw estimates:", len(all_estimates))
+
+def print_distance_distribution(objects, label):
+    distances = np.array([obj["distance"] for obj in objects])
+
+    print(f"\n{label}")
+    print("Total:", len(distances))
+
+    if len(distances) == 0:
+        print("No candidates")
+        return
+
+    print("Closest:", round(float(distances.min()), 2), "m")
+    print("Under 10 m:", int(np.sum(distances < 10)))
+    print("10–25 m:", int(np.sum((distances >= 10) & (distances < 25))))
+    print("25–40 m:", int(np.sum((distances >= 25) & (distances < 40))))
+
+    print("\nClosest 10 candidates:")
+    for obj in sorted(objects, key=lambda x: x["distance"])[:10]:
+        print(
+            f"Distance={obj['distance']:.2f}m | "
+            f"Dimensions={obj['length']:.2f} x "
+            f"{obj['width']:.2f} x {obj['height']:.2f}m"
+        )
+
+print_distance_distribution(all_estimates, "RAW CANDIDATES")
+
+# 7. Apply existing filters
+estimates = filter_obstacles(all_estimates,verbose=True)
+
+print("\n AFTER FILTERING")
 print("Filtered obstacles:", len(estimates))
+print_distance_distribution(estimates, "FILTERED CANDIDATES")
 
-print("\n DETECTED OBSTACLES")
+print("\nPIPELINE COMPLETE")
 
-for i, obj in enumerate(estimates):
-    print(f"\nObstacle {i}")
-    print("Centroid:", obj["centroid"])
-    print("Dimensions (L, W, H):",
-          obj["length"], obj["width"], obj["height"])
-    print("Distance:", round(obj["distance"], 2), "m")
-
-print("\nkitti pipeline completed")
